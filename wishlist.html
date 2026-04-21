@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Wish List" />
+  <meta name="theme-color" content="#0C0C0E" />
+  <title>Wish List</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { background: #0C0C0E; height: 100%; }
+    ::-webkit-scrollbar { display: none; }
+    .card { will-change: transform; }
+    .btn-ctrl { transition: background 0.12s, transform 0.1s, color 0.12s; }
+    .btn-ctrl:active:not(:disabled) { transform: scale(0.85); }
+    .add-toggle { transition: background 0.2s, transform 0.15s; }
+    .add-toggle:active { transform: scale(0.92); }
+    input, select { -webkit-appearance: none; appearance: none; }
+    input:focus, select:focus { border-color: #E0E0D8 !important; outline: none; }
+    @keyframes slideDown { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+    .slide-down { animation: slideDown 0.2s ease; }
+    @keyframes savedFade { 0%{opacity:0;transform:translateY(3px)} 15%{opacity:1;transform:translateY(0)} 75%{opacity:1} 100%{opacity:0} }
+    .saved { animation: savedFade 1.4s ease forwards; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useRef, useEffect, useCallback } = React;
+
+    const STORAGE_KEY = "wishlist-dark-v2";
+    const SEED_ITEMS = [
+      { id: 1, name: "DALI OBERON 3",     price: 59800,  category: "オーディオ", note: "hi-fiシステム用" },
+      { id: 2, name: "Marantz MODEL M1",  price: 139000, category: "オーディオ", note: "ネットワークアンプ" },
+      { id: 3, name: "MuJoCo対応サーボ",  price: 12000,  category: "ロボット",   note: "RoboOne用" },
+      { id: 4, name: "GTX 4060 Ti",       price: 65000,  category: "PC",        note: "ML学習加速" },
+      { id: 5, name: "油彩パステルセット", price: 4800,   category: "アート",    note: "新しいカラー" },
+    ];
+    const CATEGORIES = ["オーディオ","ロボット","PC","アート","ゲーム","ファッション","その他"];
+
+    function load() {
+      try { const v = localStorage.getItem(STORAGE_KEY); if (v) return JSON.parse(v); } catch {}
+      return null;
+    }
+    function save(items) {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); } catch {}
+    }
+
+    const lbl = { fontSize: 10, fontWeight: 500, color: "#444448", marginBottom: 5, letterSpacing: 1, textTransform: "uppercase" };
+    const inp = { width: "100%", padding: "11px 12px", borderRadius: 10, border: "1px solid #252528", background: "#0C0C0E", fontSize: 14, fontFamily: "inherit", color: "#E0E0D8", outline: "none" };
+
+    function App() {
+      const [items, setItems] = useState(() => load() || SEED_ITEMS);
+      const [showForm, setShowForm] = useState(false);
+      const [dragging, setDragging] = useState(null);
+      const [dragOver, setDragOver] = useState(null);
+      const [saved, setSaved] = useState(false);
+      const [editingId, setEditingId] = useState(null);
+      const [editDraft, setEditDraft] = useState(null);
+      const [newItem, setNewItem] = useState({ name: "", price: "", category: "その他", note: "" });
+      const dragItemRef = useRef(null);
+      const dragOverRef = useRef(null);
+      const itemRefs = useRef({});
+      const prevTops = useRef({});
+
+      const persistItems = useCallback((next) => {
+        items.forEach(item => {
+          const el = itemRefs.current[item.id];
+          if (el) prevTops.current[item.id] = el.getBoundingClientRect().top;
+        });
+        setItems(next);
+        save(next);
+        setSaved(true);
+        setTimeout(() => setSaved(false), 1400);
+      }, [items]);
+
+      useEffect(() => {
+        items.forEach(item => {
+          const el = itemRefs.current[item.id];
+          const prev = prevTops.current[item.id];
+          if (!el || prev === undefined) return;
+          const current = el.getBoundingClientRect().top;
+          const delta = prev - current;
+          if (Math.abs(delta) > 2) {
+            el.animate(
+              [{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }],
+              { duration: 320, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" }
+            );
+          }
+        });
+        prevTops.current = {};
+      }, [items]);
+
+      const handleDragStart = (i) => { dragItemRef.current = i; setDragging(i); };
+      const handleDragEnter = (i) => { dragOverRef.current = i; setDragOver(i); };
+      const handleDragEnd = () => {
+        if (dragItemRef.current !== null && dragOverRef.current !== null && dragItemRef.current !== dragOverRef.current) {
+          const arr = [...items];
+          const moved = arr.splice(dragItemRef.current, 1)[0];
+          arr.splice(dragOverRef.current, 0, moved);
+          persistItems(arr);
+        }
+        dragItemRef.current = null; dragOverRef.current = null;
+        setDragging(null); setDragOver(null);
+      };
+
+      const move = (index, dir) => {
+        const next = index + dir;
+        if (next < 0 || next >= items.length) return;
+        const arr = [...items];
+        [arr[index], arr[next]] = [arr[next], arr[index]];
+        persistItems(arr);
+      };
+
+      const deleteItem = (id) => {
+        if (editingId === id) setEditingId(null);
+        persistItems(items.filter(i => i.id !== id));
+      };
+
+      const addItem = () => {
+        if (!newItem.name.trim()) return;
+        const price = parseInt(newItem.price.replace(/,/g, "")) || 0;
+        persistItems([...items, { ...newItem, price, id: Date.now() }]);
+        setNewItem({ name: "", price: "", category: "その他", note: "" });
+        setShowForm(false);
+      };
+
+      const startEdit = (item) => {
+        setEditingId(item.id);
+        setEditDraft({ ...item, price: item.price ? String(item.price) : "" });
+      };
+      const cancelEdit = () => { setEditingId(null); setEditDraft(null); };
+      const saveEdit = () => {
+        if (!editDraft.name.trim()) return;
+        const price = parseInt(String(editDraft.price).replace(/,/g, "")) || 0;
+        persistItems(items.map(i => i.id === editingId ? { ...editDraft, price } : i));
+        setEditingId(null); setEditDraft(null);
+      };
+
+      const total = items.reduce((s, i) => s + (i.price || 0), 0);
+
+      return (
+        <div style={{ background: "#0C0C0E", minHeight: "100vh", maxWidth: 430, margin: "0 auto", fontFamily: "'DM Sans', sans-serif", color: "#E0E0D8" }}>
+
+          {/* HEADER */}
+          <div style={{ padding: "54px 20px 16px", position: "sticky", top: 0, zIndex: 30, background: "linear-gradient(180deg, #0C0C0E 85%, transparent)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+              <div>
+                <div style={{ fontFamily: "'Syne', sans-serif", fontSize: 30, fontWeight: 800, letterSpacing: -1, lineHeight: 1 }}>Wish List</div>
+                <div style={{ fontSize: 12, color: "#555558", marginTop: 6, display: "flex", gap: 10, alignItems: "center" }}>
+                  <span>{items.length} items</span>
+                  <span style={{ color: "#E0E0D8", fontWeight: 600 }}>¥{total.toLocaleString()}</span>
+                  {saved && <span className="saved" style={{ fontSize: 11, color: "#555558" }}>保存済み ✓</span>}
+                </div>
+              </div>
+              <button className="add-toggle" onClick={() => { setShowForm(v => !v); setEditingId(null); }} style={{ width: 40, height: 40, borderRadius: 20, background: showForm ? "#1E1E22" : "#E0E0D8", border: "none", color: showForm ? "#E0E0D8" : "#0C0C0E", fontSize: 22, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                {showForm ? "×" : "+"}
+              </button>
+            </div>
+          </div>
+
+          {/* ADD FORM */}
+          {showForm && (
+            <div className="slide-down" style={{ margin: "0 14px 12px", background: "#141418", border: "1px solid #252528", borderRadius: 18, padding: "18px 14px" }}>
+              <div style={{ fontSize: 11, fontWeight: 500, color: "#555558", marginBottom: 14, letterSpacing: 2 }}>NEW ITEM</div>
+              <div style={{ marginBottom: 11 }}>
+                <div style={lbl}>名前 *</div>
+                <input value={newItem.name} onChange={e => setNewItem(n => ({...n, name: e.target.value}))} placeholder="例: AirPods Pro" style={inp} autoFocus />
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 11 }}>
+                <div>
+                  <div style={lbl}>価格（円）</div>
+                  <input value={newItem.price} onChange={e => setNewItem(n => ({...n, price: e.target.value}))} placeholder="39800" inputMode="numeric" style={inp} />
+                </div>
+                <div>
+                  <div style={lbl}>カテゴリ</div>
+                  <select value={newItem.category} onChange={e => setNewItem(n => ({...n, category: e.target.value}))} style={inp}>
+                    {CATEGORIES.map(c => <option key={c} style={{ background: "#141418" }}>{c}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div style={{ marginBottom: 16 }}>
+                <div style={lbl}>メモ</div>
+                <input value={newItem.note} onChange={e => setNewItem(n => ({...n, note: e.target.value}))} placeholder="一言メモ（任意）" style={inp} />
+              </div>
+              <button onClick={addItem} style={{ width: "100%", padding: 13, borderRadius: 12, border: "none", background: newItem.name.trim() ? "#E0E0D8" : "#1E1E22", color: newItem.name.trim() ? "#0C0C0E" : "#444448", fontSize: 14, fontWeight: 600, cursor: newItem.name.trim() ? "pointer" : "default", fontFamily: "inherit", transition: "background 0.2s, color 0.2s" }}>追加する</button>
+            </div>
+          )}
+
+          {items.length > 0 && (
+            <div style={{ textAlign: "center", fontSize: 10, color: "#2A2A2E", letterSpacing: 2, marginBottom: 8 }}>DRAG OR ↑↓ TO REORDER</div>
+          )}
+
+          {/* LIST */}
+          <div style={{ padding: "0 14px 100px" }}>
+            {items.length === 0 && (
+              <div style={{ textAlign: "center", padding: "80px 0", color: "#333336" }}>
+                <div style={{ fontFamily: "'Syne', sans-serif", fontSize: 20, marginBottom: 8 }}>Empty</div>
+                <div style={{ fontSize: 13 }}>右上の + から追加しよう</div>
+              </div>
+            )}
+            {items.map((item, index) => {
+              const isDragging = dragging === index;
+              const isTarget = dragOver === index && dragging !== index;
+              const isEditing = editingId === item.id;
+              const rankStr = index < 9 ? `0${index + 1}` : `${index + 1}`;
+              return (
+                <div key={item.id} ref={el => { itemRefs.current[item.id] = el; }} className="card"
+                  draggable={!isEditing}
+                  onDragStart={() => !isEditing && handleDragStart(index)}
+                  onDragEnter={() => handleDragEnter(index)}
+                  onDragEnd={handleDragEnd}
+                  onDragOver={e => e.preventDefault()}
+                  style={{ background: isEditing ? "#161620" : isDragging ? "#1A1A1E" : "#111114", borderRadius: 16, marginBottom: 8, border: isTarget ? "1.5px dashed #E0E0D8" : isEditing ? "1px solid #2E2E3A" : "1px solid #1A1A1E", boxShadow: isDragging ? "0 16px 40px rgba(0,0,0,0.6)" : "none", transform: isDragging ? "scale(1.02)" : "none", opacity: isDragging ? 0.9 : 1, cursor: isEditing ? "default" : "grab", userSelect: "none", overflow: "hidden", transition: "border-color 0.2s, background 0.2s" }}>
+
+                  {!isEditing && (
+                    <div style={{ display: "flex", alignItems: "center", padding: "16px 12px 16px 18px", gap: 14 }}>
+                      <div style={{ fontFamily: "'Syne', sans-serif", fontSize: 36, fontWeight: 800, color: "#252528", lineHeight: 1, width: 52, flexShrink: 0, letterSpacing: -2, textAlign: "right" }}>{rankStr}</div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontFamily: "'Syne', sans-serif", fontWeight: 700, fontSize: 17, color: "#E0E0D8", letterSpacing: -0.3, lineHeight: 1.2, wordBreak: "break-word" }}>{item.name}</div>
+                        <div style={{ display: "flex", gap: 8, marginTop: 6, alignItems: "center" }}>
+                          <span style={{ fontSize: 10, fontWeight: 500, color: "#444448", background: "#1A1A1E", padding: "2px 8px", borderRadius: 5, letterSpacing: 0.3 }}>{item.category}</span>
+                          {item.note && <span style={{ fontSize: 11, color: "#444448", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.note}</span>}
+                        </div>
+                        {item.price > 0 && <div style={{ fontSize: 15, fontWeight: 600, color: "#888890", marginTop: 6, letterSpacing: -0.2 }}>¥{item.price.toLocaleString()}</div>}
+                      </div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 5, flexShrink: 0 }}>
+                        {[
+                          { label: "↑", fn: () => move(index, -1), dis: index === 0 },
+                          { label: "↓", fn: () => move(index, 1), dis: index === items.length - 1 },
+                          { label: "✎", fn: () => startEdit(item), dis: false },
+                          { label: "✕", fn: () => deleteItem(item.id), dis: false, del: true },
+                        ].map(({ label, fn, dis, del }) => (
+                          <button key={label} className="btn-ctrl" onClick={fn} disabled={dis} style={{ width: 30, height: 30, borderRadius: 8, border: "none", background: dis ? "#141418" : del ? "#1E0E0E" : "#1A1A1E", color: dis ? "#252528" : del ? "#884444" : "#666668", fontSize: label === "✎" ? 13 : del ? 11 : 14, cursor: dis ? "default" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "inherit" }}>{label}</button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {isEditing && (
+                    <div className="slide-down" style={{ padding: "16px 14px" }}>
+                      <div style={{ fontSize: 11, fontWeight: 500, color: "#555558", marginBottom: 12, letterSpacing: 2 }}>EDIT</div>
+                      <div style={{ marginBottom: 10 }}>
+                        <div style={lbl}>名前 *</div>
+                        <input value={editDraft.name} onChange={e => setEditDraft(d => ({...d, name: e.target.value}))} style={inp} autoFocus />
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 10 }}>
+                        <div>
+                          <div style={lbl}>価格（円）</div>
+                          <input value={editDraft.price} onChange={e => setEditDraft(d => ({...d, price: e.target.value}))} inputMode="numeric" style={inp} />
+                        </div>
+                        <div>
+                          <div style={lbl}>カテゴリ</div>
+                          <select value={editDraft.category} onChange={e => setEditDraft(d => ({...d, category: e.target.value}))} style={inp}>
+                            {CATEGORIES.map(c => <option key={c} style={{ background: "#141418" }}>{c}</option>)}
+                          </select>
+                        </div>
+                      </div>
+                      <div style={{ marginBottom: 14 }}>
+                        <div style={lbl}>メモ</div>
+                        <input value={editDraft.note} onChange={e => setEditDraft(d => ({...d, note: e.target.value}))} placeholder="一言メモ（任意）" style={inp} />
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                        <button onClick={cancelEdit} style={{ padding: 11, borderRadius: 10, border: "1px solid #252528", background: "transparent", color: "#555558", fontSize: 13, fontWeight: 500, cursor: "pointer", fontFamily: "inherit" }}>キャンセル</button>
+                        <button onClick={saveEdit} style={{ padding: 11, borderRadius: 10, border: "none", background: editDraft.name.trim() ? "#E0E0D8" : "#1E1E22", color: editDraft.name.trim() ? "#0C0C0E" : "#444448", fontSize: 13, fontWeight: 600, cursor: editDraft.name.trim() ? "pointer" : "default", fontFamily: "inherit", transition: "background 0.2s" }}>保存する</button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
